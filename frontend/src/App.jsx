@@ -16,6 +16,8 @@ function App() {
   const [results, setResults] = useState([])
   const [loading, setLoading] = useState(false)
   const [lastRun, setLastRun] = useState('')
+  const [summary, setSummary] = useState('')
+  const [summaryLoading, setSummaryLoading] = useState(false)
 
   // Load the problem when the page opens
   useEffect(() => {
@@ -62,7 +64,18 @@ function App() {
     setLoading(false)
     socket.emit('share-results', { roomId, results: data.results, mode, role })
   }
-
+    async function generateSummary() {
+    setSummaryLoading(true)
+    setSummary('')
+    const response = await fetch('http://localhost:3001/summary', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ roomId }),
+    })
+    const data = await response.json()
+    setSummary(data.summary)
+    setSummaryLoading(false)
+  }
   if (!problem) return <p style={{ padding: 20 }}>Loading problem...</p>
 
   const passedCount = results.filter((r) => r.passed).length
@@ -94,6 +107,18 @@ function App() {
       </div>
 
       {loading && <p>Checking...</p>}
+            {isInterviewer && (
+        <div style={{ marginTop: 16 }}>
+          <button onClick={generateSummary} disabled={summaryLoading}>
+            {summaryLoading ? 'Writing summary...' : '🤖 Generate AI summary'}
+          </button>
+          {summary && (
+            <pre style={{ background: '#111', padding: 12, marginTop: 8, whiteSpace: 'pre-wrap' }}>
+              {summary}
+            </pre>
+          )}
+        </div>
+      )}
 
       {results.length > 0 && (
         <div>

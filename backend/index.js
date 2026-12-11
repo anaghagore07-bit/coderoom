@@ -1,3 +1,4 @@
+require('dotenv').config()
 const express = require('express')
 const cors = require('cors')
 const { execFile } = require('child_process')
@@ -83,6 +84,67 @@ app.post('/judge', async (req, res) => {
   res.json({ results })
 })
 
+// ---- AI summary ----
+const roomHistory = {} // remembers every Run/Submit in each room
+
+app.post('/summary', async (req, res) => {
+  const { roomId } = req.body
+  const history = roomHistory[roomId] || []
+  const finalCode = roomCode[roomId]
+
+  if (!finalCode || history.length === 0) {
+    return res.json({ summary: 'Nothing to summarize yet. The candidate has not run or submitted any code.' })
+  }
+
+  const evidence = history
+    .map((h, i) => {
+      const passed = h.results.filter((r) => r.passed).length
+      return `Attempt ${i + 1}: ${h.role} clicked ${h.mode}, passed ${passed} of ${h.results.length} tests`
+    })
+    .join('\n')
+
+  const prompt = `You are helping a technical interviewer. Write a short report about this coding interview.
+
+Problem: ${problem.title} - ${problem.description}
+
+Candidate's final code:
+${finalCode}
+
+Run and submit history:
+${evidence}
+
+Write 4 short sections:
+1. What the candidate did
+2. Test results
+3. Code quality (readability, correctness, edge cases)
+4. Questions the interviewer could ask next
+
+Rules: use only the evidence above. Do NOT say whether to hire or reject the candidate. Keep it under 200 words.`
+
+  try {
+    const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${process.env.GROQ_API_KEY}`,
+      },
+      body: JSON.stringify({
+        model: 'openai/gpt-oss-safeguard-20b',
+        messages: [{ role: 'user', content: prompt }],
+      }),
+    })
+    const data = await response.json()
+    if (!response.ok) {
+      console.log('Groq error:', data)
+      return res.json({ summary: 'AI error: ' + (data.error?.message || 'unknown') })
+    }
+    res.json({ summary: data.choices[0].message.content })
+  } catch (err) {
+    console.log('Summary failed:', err)
+    res.json({ summary: 'Could not reach the AI service.' })
+  }
+})
+
 // ---- Live rooms ----
 const server = http.createServer(app)
 const io = new Server(server, { cors: { origin: '*' } })
@@ -105,8 +167,10 @@ io.on('connection', (socket) => {
   })
 
   // Someone ran or submitted: show the results to everyone else in the room
-   socket.on('share-results', ({ roomId, results, mode, role }) => {
+    socket.on('share-results', ({ roomId, results, mode, role }) => {
     console.log('share-results from', role, 'in room', roomId)
+    roomHistory[roomId] = roomHistory[roomId] || []
+    roomHistory[roomId].push({ results, mode, role })
     socket.to(roomId).emit('results-update', { results, mode, role })
   })
 })
