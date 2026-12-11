@@ -93,7 +93,6 @@ io.on('connection', (socket) => {
   // Someone opened a room link
   socket.on('join-room', (roomId) => {
     socket.join(roomId)
-    // If the room already has code, send it to the new person
     if (roomCode[roomId] !== undefined) {
       socket.emit('code-update', roomCode[roomId])
     }
@@ -103,6 +102,12 @@ io.on('connection', (socket) => {
   socket.on('code-change', ({ roomId, code }) => {
     roomCode[roomId] = code
     socket.to(roomId).emit('code-update', code)
+  })
+
+  // Someone ran or submitted: show the results to everyone else in the room
+   socket.on('share-results', ({ roomId, results, mode, role }) => {
+    console.log('share-results from', role, 'in room', roomId)
+    socket.to(roomId).emit('results-update', { results, mode, role })
   })
 })
 

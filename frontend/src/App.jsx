@@ -15,6 +15,7 @@ function App() {
   const [code, setCode] = useState('')
   const [results, setResults] = useState([])
   const [loading, setLoading] = useState(false)
+  const [lastRun, setLastRun] = useState('')
 
   // Load the problem when the page opens
   useEffect(() => {
@@ -27,11 +28,18 @@ function App() {
       })
   }, [])
 
-  // Join the room and listen for code from the other person
+  // Join the room and listen for code and results from the other person
   useEffect(() => {
     socket.emit('join-room', roomId)
     socket.on('code-update', (newCode) => setCode(newCode))
-    return () => socket.off('code-update')
+    socket.on('results-update', (data) => {
+      setResults(data.results)
+      setLastRun(`${data.role} clicked ${data.mode}`)
+    })
+    return () => {
+      socket.off('code-update')
+      socket.off('results-update')
+    }
   }, [])
 
   function handleTyping(value) {
@@ -50,7 +58,9 @@ function App() {
     })
     const data = await response.json()
     setResults(data.results)
+    setLastRun(`${role} clicked ${mode}`)
     setLoading(false)
+    socket.emit('share-results', { roomId, results: data.results, mode, role })
   }
 
   if (!problem) return <p style={{ padding: 20 }}>Loading problem...</p>
@@ -87,6 +97,7 @@ function App() {
 
       {results.length > 0 && (
         <div>
+          <p style={{ color: '#aaa' }}>Last check: {lastRun}</p>
           <h3>
             Passed {passedCount} / {results.length}
           </h3>
