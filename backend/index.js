@@ -1,6 +1,8 @@
 const express = require('express')
 const cors = require('cors')
 const { execFile } = require('child_process')
+const http = require('http')
+const { Server } = require('socket.io')
 
 const app = express()
 app.use(cors())
@@ -81,6 +83,29 @@ app.post('/judge', async (req, res) => {
   res.json({ results })
 })
 
-app.listen(3001, () => {
+// ---- Live rooms ----
+const server = http.createServer(app)
+const io = new Server(server, { cors: { origin: '*' } })
+
+const roomCode = {} // remembers the latest code in each room
+
+io.on('connection', (socket) => {
+  // Someone opened a room link
+  socket.on('join-room', (roomId) => {
+    socket.join(roomId)
+    // If the room already has code, send it to the new person
+    if (roomCode[roomId] !== undefined) {
+      socket.emit('code-update', roomCode[roomId])
+    }
+  })
+
+  // Someone typed: save it and tell everyone else in the room
+  socket.on('code-change', ({ roomId, code }) => {
+    roomCode[roomId] = code
+    socket.to(roomId).emit('code-update', code)
+  })
+})
+
+server.listen(3001, () => {
   console.log('Backend running on http://localhost:3001')
 })

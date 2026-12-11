@@ -1,5 +1,14 @@
 import { useState, useEffect } from 'react'
 import Editor from '@monaco-editor/react'
+import { io } from 'socket.io-client'
+
+// Open the "phone line" to the backend
+const socket = io('http://localhost:3001')
+
+// Read the room name and role from the link, like ?room=test1&role=candidate
+const params = new URLSearchParams(window.location.search)
+const roomId = params.get('room') || 'demo'
+const role = params.get('role') || 'candidate'
 
 function App() {
   const [problem, setProblem] = useState(null)
@@ -7,15 +16,29 @@ function App() {
   const [results, setResults] = useState([])
   const [loading, setLoading] = useState(false)
 
-  // When the page opens, ask the backend for the problem
+  // Load the problem when the page opens
   useEffect(() => {
     fetch('http://localhost:3001/problem')
       .then((res) => res.json())
       .then((data) => {
         setProblem(data)
-        setCode(data.starterCode)
+        // Only use starter code if the room didn't already send us code
+        setCode((current) => current || data.starterCode)
       })
   }, [])
+
+  // Join the room and listen for code from the other person
+  useEffect(() => {
+    socket.emit('join-room', roomId)
+    socket.on('code-update', (newCode) => setCode(newCode))
+    return () => socket.off('code-update')
+  }, [])
+
+  function handleTyping(value) {
+    const newCode = value ?? ''
+    setCode(newCode)
+    socket.emit('code-change', { roomId, code: newCode })
+  }
 
   async function judge(mode) {
     setLoading(true)
@@ -33,10 +56,15 @@ function App() {
   if (!problem) return <p style={{ padding: 20 }}>Loading problem...</p>
 
   const passedCount = results.filter((r) => r.passed).length
+  const isInterviewer = role === 'interviewer'
 
   return (
     <div style={{ padding: 20 }}>
       <h1>CodeRoom</h1>
+      <p style={{ color: '#aaa' }}>
+        Room: <strong>{roomId}</strong> · You are the <strong>{role}</strong>
+        {isInterviewer && ' (watching only)'}
+      </p>
 
       <h2>{problem.title}</h2>
       <p>{problem.description}</p>
@@ -46,7 +74,8 @@ function App() {
         language="python"
         theme="vs-dark"
         value={code}
-        onChange={(value) => setCode(value ?? '')}
+        onChange={handleTyping}
+        options={{ readOnly: isInterviewer }}
       />
 
       <div style={{ marginTop: 12, display: 'flex', gap: 8 }}>
