@@ -31,14 +31,19 @@ function App() {
   }, [])
 
   // Join the room and listen for code and results from the other person
-  useEffect(() => {
-    socket.emit('join-room', roomId)
+    useEffect(() => {
+    function joinRoom() {
+      socket.emit('join-room', roomId)
+    }
+    joinRoom()
+    socket.on('connect', joinRoom)
     socket.on('code-update', (newCode) => setCode(newCode))
     socket.on('results-update', (data) => {
       setResults(data.results)
       setLastRun(`${data.role} clicked ${data.mode}`)
     })
     return () => {
+      socket.off('connect', joinRoom)
       socket.off('code-update')
       socket.off('results-update')
     }

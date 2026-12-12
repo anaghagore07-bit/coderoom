@@ -89,24 +89,25 @@ app.post('/judge', async (req, res) => {
   const { code, mode } = req.body
   const tests = mode === 'submit' ? problem.tests : problem.tests.filter((t) => !t.hidden)
 
-  const results = []
-  for (const test of tests) {
-    const result = await runPython(code, test.input)
-    const actual = result.stdout.trim()
-    const passed = result.status === 'OK' && actual === test.expected
+  // Start every test at the same time, then wait for all of them
+  const results = await Promise.all(
+    tests.map(async (test) => {
+      const result = await runPython(code, test.input)
+      const actual = result.stdout.trim()
+      const passed = result.status === 'OK' && actual === test.expected
 
-    if (test.hidden) {
-      results.push({ hidden: true, passed })
-    } else {
-      results.push({
+      if (test.hidden) {
+        return { hidden: true, passed }
+      }
+      return {
         hidden: false,
         passed,
         input: test.input,
         expected: test.expected,
         actual: result.status === 'OK' ? actual : result.status + '\n' + result.stderr,
-      })
-    }
-  }
+      }
+    })
+  )
 
   res.json({ results })
 })
