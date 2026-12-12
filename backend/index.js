@@ -2,6 +2,7 @@ require('dotenv').config()
 const express = require('express')
 const cors = require('cors')
 const { execFile } = require('child_process')
+const crypto = require('crypto')
 const http = require('http')
 const { Server } = require('socket.io')
 
@@ -23,18 +24,44 @@ const problem = {
 }
 
 // Runs Python code with some input, and reports what happened
+// Runs Python code inside a locked Docker container
 function runPython(code, input) {
   return new Promise((resolve) => {
+    const name = 'coderoom-' + crypto.randomUUID()
+
+    const args = [
+      'run', '--rm', '-i',
+      '--name', name,
+      '--network', 'none',        // no internet
+      '--memory', '128m',         // max 128 MB of memory
+      '--cpus', '0.5',            // half a CPU
+      '--pids-limit', '64',       // can't start too many processes
+      '--read-only',              // can't write files
+      '--cap-drop', 'ALL',        // removes extra powers
+      '--security-opt', 'no-new-privileges',
+      'python:3.12-slim',
+      'timeout', '5', 'python', '-c', code, // stop after 5 seconds
+    ]
+
     const child = execFile(
-      'python',
-      ['-c', code],
-      { timeout: 5000, maxBuffer: 64 * 1024 },
+      'docker',
+      args,
+      { timeout: 15000, maxBuffer: 64 * 1024 },
       (error, stdout, stderr) => {
         if (error && error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') {
+          execFile('docker', ['rm', '-f', name], () => {})
           return resolve({ status: 'Output limit exceeded', stdout: '', stderr: '' })
         }
         if (error && error.killed) {
+          // backup: Node's own timer fired, so destroy the container
+          execFile('docker', ['rm', '-f', name], () => {})
           return resolve({ status: 'Time limit exceeded', stdout: '', stderr: '' })
+        }
+        if (error && error.code === 124) {
+          return resolve({ status: 'Time limit exceeded', stdout: '', stderr: '' })
+        }
+        if (error && error.code === 137) {
+          return resolve({ status: 'Memory limit exceeded', stdout: '', stderr: '' })
         }
         if (error) {
           return resolve({ status: 'Error', stdout, stderr })
@@ -42,7 +69,7 @@ function runPython(code, input) {
         resolve({ status: 'OK', stdout, stderr })
       }
     )
-    child.stdin.on('error', () => {}) // ignore if the program exits before reading input
+    child.stdin.on('error', () => {})
     child.stdin.write(input)
     child.stdin.end()
   })
