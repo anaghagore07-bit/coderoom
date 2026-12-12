@@ -3,6 +3,7 @@ const express = require('express')
 const cors = require('cors')
 const { execFile } = require('child_process')
 const crypto = require('crypto')
+const { Queue, Worker, QueueEvents } = require('bullmq')
 const http = require('http')
 const { Server } = require('socket.io')
 
@@ -75,6 +76,35 @@ function runPython(code, input) {
   })
 }
 
+
+// ---- Job queue ----
+const redisConnection = { host: '127.0.0.1', port: 6379 }
+
+// The waiting line
+const judgeQueue = new Queue('judge', { connection: redisConnection })
+const queueEvents = new QueueEvents('judge', { connection: redisConnection })
+judgeQueue.setMaxListeners(0)
+queueEvents.setMaxListeners(0)
+
+// The workers: 4 jobs can run at the same time, the rest wait in line
+new Worker(
+  'judge',
+  async (job) => {
+    return await runPython(job.data.code, job.data.input)
+  },
+  { connection: redisConnection, concurrency: 4 }
+)
+
+// Put one test in the line, then wait for its result
+async function runInQueue(code, input) {
+  const job = await judgeQueue.add(
+    'run',
+    { code, input },
+    { removeOnComplete: { age: 60 }, removeOnFail: { age: 60 } }
+  )
+  return await job.waitUntilFinished(queueEvents, 300000)
+}
+
 // Send the problem to the website (without hidden tests!)
 app.get('/problem', (req, res) => {
   res.json({
@@ -92,7 +122,7 @@ app.post('/judge', async (req, res) => {
   // Start every test at the same time, then wait for all of them
   const results = await Promise.all(
     tests.map(async (test) => {
-      const result = await runPython(code, test.input)
+      const result = await runInQueue(code, test.input)
       const actual = result.stdout.trim()
       const passed = result.status === 'OK' && actual === test.expected
 
