@@ -92,6 +92,13 @@ function getProblem(id) {
 const roomProblem = {} // which problem each room is on
 const roomCode = {} // latest code in each room
 const roomHistory = {} // every Run/Submit in each room
+const roomEvents = {} // the full recording of each room
+
+function logEvent(roomId, event) {
+  roomEvents[roomId] = roomEvents[roomId] || []
+  if (roomEvents[roomId].length >= 5000) return // safety limit
+  roomEvents[roomId].push({ t: Date.now(), ...event })
+}
 
 // ---- Runs Python inside a locked Docker container ----
 function runPython(code, input) {
@@ -213,7 +220,10 @@ app.post('/judge', async (req, res) => {
     res.status(500).json({ error: 'Judging failed' })
   }
 })
-
+// Send the recording of a room
+app.get('/replay', (req, res) => {
+  res.json({ events: roomEvents[req.query.roomId] || [] })
+})
 // AI summary
 app.post('/summary', async (req, res) => {
   const { roomId } = req.body
@@ -298,6 +308,7 @@ io.on('connection', (socket) => {
 
   // Someone typed
   socket.on('code-change', ({ roomId, code }) => {
+    if (roomCode[roomId] !== code) logEvent(roomId, { type: 'code', code })
     roomCode[roomId] = code
     socket.to(roomId).emit('code-update', code)
   })
@@ -308,6 +319,7 @@ io.on('connection', (socket) => {
     roomProblem[roomId] = p.id
     roomCode[roomId] = p.starterCode
     roomHistory[roomId] = []
+    logEvent(roomId, { type: 'problem', problemId: p.id, code: p.starterCode })
     io.to(roomId).emit('room-state', { problemId: p.id, code: p.starterCode })
   })
 
@@ -316,6 +328,13 @@ io.on('connection', (socket) => {
     console.log('share-results from', role, 'in room', roomId)
     roomHistory[roomId] = roomHistory[roomId] || []
     roomHistory[roomId].push({ results, mode, role })
+    logEvent(roomId, {
+      type: 'run',
+      mode,
+      role,
+      passed: results.filter((r) => r.passed).length,
+      total: results.length,
+    })
     socket.to(roomId).emit('results-update', { results, mode, role })
   })
 })

@@ -1,3 +1,4 @@
+import Replay from './Replay'
 import { useState, useEffect, useRef } from 'react'
 import Editor from '@monaco-editor/react'
 import { io } from 'socket.io-client'
@@ -20,6 +21,7 @@ function App() {
   const [summaryLoading, setSummaryLoading] = useState(false)
   const [connected, setConnected] = useState(socket.connected)
   const [copied, setCopied] = useState(false)
+  const [showReplay, setShowReplay] = useState(false)
 
   const codeRef = useRef('')
   const problemIdRef = useRef(null)
@@ -186,6 +188,9 @@ function App() {
                 <button className="primary" onClick={generateSummary} disabled={summaryLoading}>
                   {summaryLoading ? 'Writing summary...' : 'Generate AI summary'}
                 </button>
+                <button style={{ marginLeft: 8 }} onClick={() => setShowReplay(true)}>
+                  Watch replay
+                </button>
               </div>
               {summary && <div className="summary-box">{summary}</div>}
             </div>
@@ -259,6 +264,7 @@ function App() {
           </div>
         </section>
       </main>
+      {showReplay && <Replay roomId={roomId} onClose={() => setShowReplay(false)} />}
     </div>
   )
 }
