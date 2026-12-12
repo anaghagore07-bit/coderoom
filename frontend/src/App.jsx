@@ -1,16 +1,16 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import Editor from '@monaco-editor/react'
 import { io } from 'socket.io-client'
 
-// Open the "phone line" to the backend
 const socket = io('http://localhost:3001')
 
-// Read the room name and role from the link, like ?room=test1&role=candidate
 const params = new URLSearchParams(window.location.search)
 const roomId = params.get('room') || 'demo'
 const role = params.get('role') || 'candidate'
 
 function App() {
+  const [problemList, setProblemList] = useState([])
+  const [problemId, setProblemId] = useState(null)
   const [problem, setProblem] = useState(null)
   const [code, setCode] = useState('')
   const [results, setResults] = useState([])
@@ -18,32 +18,69 @@ function App() {
   const [lastRun, setLastRun] = useState('')
   const [summary, setSummary] = useState('')
   const [summaryLoading, setSummaryLoading] = useState(false)
+  const [connected, setConnected] = useState(socket.connected)
+  const [copied, setCopied] = useState(false)
 
-  // Load the problem when the page opens
+  const codeRef = useRef('')
+  const problemIdRef = useRef(null)
+  codeRef.current = code
+  problemIdRef.current = problemId
+
+  const isInterviewer = role === 'interviewer'
+
+  // Load the list of problems once
   useEffect(() => {
-    fetch('http://localhost:3001/problem')
+    fetch('http://localhost:3001/problems')
       .then((res) => res.json())
-      .then((data) => {
-        setProblem(data)
-        // Only use starter code if the room didn't already send us code
-        setCode((current) => current || data.starterCode)
-      })
+      .then(setProblemList)
   }, [])
 
-  // Join the room and listen for code and results from the other person
-    useEffect(() => {
+  // Load the details whenever the room's problem changes
+  useEffect(() => {
+    if (!problemId) return
+    fetch(`http://localhost:3001/problem?id=${problemId}`)
+      .then((res) => res.json())
+      .then(setProblem)
+  }, [problemId])
+
+  // Join the room and listen for updates
+  useEffect(() => {
     function joinRoom() {
-      socket.emit('join-room', roomId)
+      socket.emit('join-room', {
+        roomId,
+        problemId: problemIdRef.current,
+        code: codeRef.current,
+      })
     }
+    function onConnect() {
+      setConnected(true)
+      joinRoom()
+    }
+    function onDisconnect() {
+      setConnected(false)
+    }
+    function onRoomState(state) {
+      setProblemId(state.problemId)
+      setCode(state.code)
+      setResults([])
+      setLastRun('')
+      setSummary('')
+    }
+
     joinRoom()
-    socket.on('connect', joinRoom)
+    socket.on('connect', onConnect)
+    socket.on('disconnect', onDisconnect)
+    socket.on('room-state', onRoomState)
     socket.on('code-update', (newCode) => setCode(newCode))
     socket.on('results-update', (data) => {
       setResults(data.results)
       setLastRun(`${data.role} clicked ${data.mode}`)
     })
+
     return () => {
-      socket.off('connect', joinRoom)
+      socket.off('connect', onConnect)
+      socket.off('disconnect', onDisconnect)
+      socket.off('room-state', onRoomState)
       socket.off('code-update')
       socket.off('results-update')
     }
@@ -55,21 +92,31 @@ function App() {
     socket.emit('code-change', { roomId, code: newCode })
   }
 
+  function changeProblem(e) {
+    const ok = window.confirm('Switch problem? The candidate code and results will reset.')
+    if (ok) socket.emit('select-problem', { roomId, problemId: e.target.value })
+  }
+
   async function judge(mode) {
     setLoading(true)
     setResults([])
-    const response = await fetch('http://localhost:3001/judge', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code, mode }),
-    })
-    const data = await response.json()
-    setResults(data.results)
-    setLastRun(`${role} clicked ${mode}`)
+    try {
+      const response = await fetch('http://localhost:3001/judge', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code, mode, problemId }),
+      })
+      const data = await response.json()
+      setResults(data.results || [])
+      setLastRun(`${role} clicked ${mode}`)
+      socket.emit('share-results', { roomId, results: data.results || [], mode, role })
+    } catch (err) {
+      console.log('Judge failed', err)
+    }
     setLoading(false)
-    socket.emit('share-results', { roomId, results: data.results, mode, role })
   }
-    async function generateSummary() {
+
+  async function generateSummary() {
     setSummaryLoading(true)
     setSummary('')
     const response = await fetch('http://localhost:3001/summary', {
@@ -81,81 +128,137 @@ function App() {
     setSummary(data.summary)
     setSummaryLoading(false)
   }
+
+  function copyInviteLink() {
+    const otherRole = isInterviewer ? 'candidate' : 'interviewer'
+    const link = `${window.location.origin}/?room=${roomId}&role=${otherRole}`
+    navigator.clipboard.writeText(link)
+    setCopied(true)
+    setTimeout(() => setCopied(false), 1500)
+  }
+
   if (!problem) return <p style={{ padding: 20 }}>Loading problem...</p>
 
   const passedCount = results.filter((r) => r.passed).length
-  const isInterviewer = role === 'interviewer'
+  const allPassed = results.length > 0 && passedCount === results.length
 
   return (
-    <div style={{ padding: 20 }}>
-      <h1>CodeRoom</h1>
-      <p style={{ color: '#aaa' }}>
-        Room: <strong>{roomId}</strong> · You are the <strong>{role}</strong>
-        {isInterviewer && ' (watching only)'}
-      </p>
-
-      <h2>{problem.title}</h2>
-      <p>{problem.description}</p>
-
-      <Editor
-        height="300px"
-        language="python"
-        theme="vs-dark"
-        value={code}
-        onChange={handleTyping}
-        options={{ readOnly: isInterviewer }}
-      />
-
-      <div style={{ marginTop: 12, display: 'flex', gap: 8 }}>
-        <button onClick={() => judge('run')} disabled={loading}>Run</button>
-        <button onClick={() => judge('submit')} disabled={loading}>Submit</button>
-      </div>
-
-      {loading && <p>Checking...</p>}
-            {isInterviewer && (
-        <div style={{ marginTop: 16 }}>
-          <button onClick={generateSummary} disabled={summaryLoading}>
-            {summaryLoading ? 'Writing summary...' : '🤖 Generate AI summary'}
+    <div className="app">
+      <header className="navbar">
+        <div className="logo">
+          Code<span>Room</span>
+        </div>
+        <div className="nav-right">
+          <span className="badge">
+            <span className={`dot ${connected ? 'on' : 'off'}`} />
+            {connected ? 'Connected' : 'Reconnecting...'}
+          </span>
+          <span className="badge">Room: {roomId}</span>
+          <span className="badge role">{isInterviewer ? 'Interviewer' : 'Candidate'}</span>
+          <button className="small" onClick={copyInviteLink}>
+            {copied ? 'Copied!' : isInterviewer ? 'Copy candidate link' : 'Copy interviewer link'}
           </button>
-          {summary && (
-            <pre style={{ background: '#111', padding: 12, marginTop: 8, whiteSpace: 'pre-wrap' }}>
-              {summary}
-            </pre>
-          )}
         </div>
-      )}
+      </header>
 
-      {results.length > 0 && (
-        <div>
-          <p style={{ color: '#aaa' }}>Last check: {lastRun}</p>
-          <h3>
-            Passed {passedCount} / {results.length}
-          </h3>
-          {results.map((r, i) => (
-            <div
-              key={i}
-              style={{
-                background: '#111',
-                padding: 12,
-                marginBottom: 8,
-                borderLeft: `4px solid ${r.passed ? 'limegreen' : 'red'}`,
-              }}
-            >
-              <strong>
-                Test {i + 1}: {r.passed ? '✅ Passed' : '❌ Failed'}
-                {r.hidden && ' (hidden)'}
-              </strong>
-              {!r.hidden && (
-                <pre style={{ margin: '8px 0 0' }}>
-                  Input:    {r.input}{'\n'}
-                  Expected: {r.expected}{'\n'}
-                  Got:      {r.actual}
-                </pre>
-              )}
+      <main className="main">
+        <section className="left">
+          <div className="card">
+            <h3>Problem</h3>
+            {isInterviewer && (
+              <select className="select" value={problemId || ''} onChange={changeProblem}>
+                {problemList.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.title}
+                  </option>
+                ))}
+              </select>
+            )}
+            <h2>{problem.title}</h2>
+            <p>{problem.description}</p>
+          </div>
+
+          {isInterviewer && (
+            <div className="card">
+              <h3>Interviewer tools</h3>
+              <p className="empty">Watching live. The candidate's code appears on the right.</p>
+              <div style={{ marginTop: 12 }}>
+                <button className="primary" onClick={generateSummary} disabled={summaryLoading}>
+                  {summaryLoading ? 'Writing summary...' : 'Generate AI summary'}
+                </button>
+              </div>
+              {summary && <div className="summary-box">{summary}</div>}
             </div>
-          ))}
-        </div>
-      )}
+          )}
+        </section>
+
+        <section className="right">
+          <div className="card editor-card">
+            <div className="editor-toolbar">
+              <span className="lang">Python 3 {isInterviewer && '· read-only'}</span>
+              <div className="actions">
+                <button onClick={() => judge('run')} disabled={loading}>
+                  Run
+                </button>
+                <button className="success" onClick={() => judge('submit')} disabled={loading}>
+                  Submit
+                </button>
+              </div>
+            </div>
+            <div className="editor-wrap">
+              <Editor
+                height="100%"
+                language="python"
+                theme="vs-dark"
+                value={code}
+                onChange={handleTyping}
+                options={{
+                  readOnly: isInterviewer,
+                  fontSize: 15,
+                  minimap: { enabled: false },
+                  padding: { top: 12 },
+                  scrollBeyondLastLine: false,
+                }}
+              />
+            </div>
+          </div>
+
+          <div className="card results-card">
+            {loading && <p className="empty">Checking your code...</p>}
+
+            {!loading && results.length === 0 && (
+              <p className="empty">Click Run to test against the public examples, or Submit to run every test.</p>
+            )}
+
+            {results.length > 0 && (
+              <>
+                <div className="results-header">
+                  <span className={`verdict ${allPassed ? 'pass' : 'fail'}`}>
+                    {allPassed ? 'All tests passed' : `Passed ${passedCount} / ${results.length}`}
+                  </span>
+                  <span className="last-check">Last check: {lastRun}</span>
+                </div>
+
+                {results.map((r, i) => (
+                  <div key={i} className={`test ${r.passed ? 'pass' : 'fail'}`}>
+                    <div className="test-title">
+                      Test {i + 1}: {r.passed ? 'Passed' : 'Failed'}
+                      {r.hidden && <span className="hidden-tag">hidden</span>}
+                    </div>
+                    {!r.hidden && (
+                      <pre>
+                        Input:    {r.input}{'\n'}
+                        Expected: {r.expected}{'\n'}
+                        Got:      {r.actual}
+                      </pre>
+                    )}
+                  </div>
+                ))}
+              </>
+            )}
+          </div>
+        </section>
+      </main>
     </div>
   )
 }
