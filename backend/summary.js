@@ -102,6 +102,7 @@ Rules:
       body: JSON.stringify({
         model: MODEL,
         temperature: 0.2,
+        max_completion_tokens: 3000,
         messages: [{ role: 'user', content: prompt }],
       }),
     })
@@ -109,6 +110,9 @@ Rules:
     if (!response.ok) {
       console.log('Groq error:', data)
       return 'AI error: ' + (data.error?.message || 'unknown')
+    }
+    if (data.choices[0].finish_reason === 'length') {
+      console.log('Warning: the summary was cut off (hit the length limit)')
     }
     return data.choices[0].message.content
   } catch (err) {
