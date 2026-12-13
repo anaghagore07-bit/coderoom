@@ -25,10 +25,11 @@ function buildEvidence(events) {
 
     if (i > 0) {
       const gap = (e.t - events[i - 1].t) / 1000
-      const explainedByAway = e.type === 'signal' && e.kind === 'away' && e.seconds >= gap - 5
-      if (gap >= PAUSE_SECONDS && !explainedByAway) {
+      const awayPart = e.type === 'signal' && e.kind === 'away' ? e.seconds : 0
+      const idle = gap - awayPart
+      if (idle >= PAUSE_SECONDS) {
         pauses++
-        timeline.push(`${clock((events[i - 1].t - start) / 1000)} no activity for ${clock(gap)}`)
+        timeline.push(`${clock((events[i - 1].t - start) / 1000)} no activity for ${clock(idle)}`)
       }
     }
 
