@@ -84,6 +84,7 @@ export default function Replay({ roomId, onClose }) {
                   fontSize: 14,
                   minimap: { enabled: false },
                   scrollBeyondLastLine: false,
+                  scrollbar: { alwaysConsumeMouseWheel: false },
                 }}
               />
             </div>

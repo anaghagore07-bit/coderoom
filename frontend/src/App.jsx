@@ -223,6 +223,7 @@ function App() {
                   minimap: { enabled: false },
                   padding: { top: 12 },
                   scrollBeyondLastLine: false,
+                  scrollbar: { alwaysConsumeMouseWheel: false },
                 }}
               />
             </div>

@@ -133,3 +133,6 @@ button.small { padding: 5px 12px; font-size: 12px; }
 .replay-controls { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
 .moments { display: flex; flex-direction: column; gap: 6px; }
 .moment { text-align: left; font-weight: 400; font-size: 13px; }
+
+.right { overflow-y: auto; }
+.results-card { max-height: none; flex-shrink: 0; }
