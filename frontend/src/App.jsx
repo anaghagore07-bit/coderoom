@@ -132,18 +132,40 @@ function App() {
   }
   
     // Candidate only: report big pastes
+  // Candidate only: report big pastes that came from OUTSIDE the editor
   function handleEditorMount(editor) {
     if (role !== 'candidate') return
     editor.onDidPaste((e) => {
-      const text = editor.getModel().getValueInRange(e.range)
-      if (text.length >= 20) {
-        socket.emit('integrity-signal', {
-          roomId,
-          kind: 'paste',
-          lines: text.split('\n').length,
-          chars: text.length,
+      const model = editor.getModel()
+      const pasted = model.getValueInRange(e.range)
+      if (pasted.trim().length < 20) return
+
+      // What the editor held before the paste = everything except the pasted part
+      const lastLine = model.getLineCount()
+      const before =
+        model.getValueInRange({
+          startLineNumber: 1,
+          startColumn: 1,
+          endLineNumber: e.range.startLineNumber,
+          endColumn: e.range.startColumn,
+        }) +
+        model.getValueInRange({
+          startLineNumber: e.range.endLineNumber,
+          startColumn: e.range.endColumn,
+          endLineNumber: lastLine,
+          endColumn: model.getLineMaxColumn(lastLine),
         })
-      }
+      console.log('paste check:', { pasted, alreadyInEditor: before.includes(pasted.trim()) })
+
+      // If the same text was already in the editor, the candidate copied their own code
+      if (before.includes(pasted.trim())) return
+
+      socket.emit('integrity-signal', {
+        roomId,
+        kind: 'paste',
+        lines: pasted.split('\n').length,
+        chars: pasted.length,
+      })
     })
   }
 

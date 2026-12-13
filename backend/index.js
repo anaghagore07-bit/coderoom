@@ -6,6 +6,7 @@ const crypto = require('crypto')
 const http = require('http')
 const { Server } = require('socket.io')
 const { Queue, Worker, QueueEvents } = require('bullmq')
+const { generateSummary } = require('./summary')
 
 const app = express()
 app.use(cors())
@@ -227,61 +228,14 @@ app.get('/replay', (req, res) => {
 // AI summary
 app.post('/summary', async (req, res) => {
   const { roomId } = req.body
-  const history = roomHistory[roomId] || []
-  const finalCode = roomCode[roomId]
   const problem = getProblem(roomProblem[roomId])
-
-  if (!finalCode || history.length === 0) {
-    return res.json({ summary: 'Nothing to summarize yet. The candidate has not run or submitted any code.' })
-  }
-
-  const evidence = history
-    .map((h, i) => {
-      const passed = h.results.filter((r) => r.passed).length
-      return `Attempt ${i + 1}: ${h.role} clicked ${h.mode}, passed ${passed} of ${h.results.length} tests`
-    })
-    .join('\n')
-
-  const prompt = `You are helping a technical interviewer. Write a short report about this coding interview.
-
-Problem: ${problem.title} - ${problem.description}
-
-Candidate's final code:
-${finalCode}
-
-Run and submit history:
-${evidence}
-
-Write 4 short sections:
-1. What the candidate did
-2. Test results
-3. Code quality (readability, correctness, edge cases)
-4. Questions the interviewer could ask next
-
-Rules: use only the evidence above. Do NOT say whether to hire or reject the candidate. Keep it under 200 words.`
-
-  try {
-    const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${process.env.GROQ_API_KEY}`,
-      },
-      body: JSON.stringify({
-        model: 'openai/gpt-oss-20b',
-        messages: [{ role: 'user', content: prompt }],
-      }),
-    })
-    const data = await response.json()
-    if (!response.ok) {
-      console.log('Groq error:', data)
-      return res.json({ summary: 'AI error: ' + (data.error?.message || 'unknown') })
-    }
-    res.json({ summary: data.choices[0].message.content })
-  } catch (err) {
-    console.log('Summary failed:', err)
-    res.json({ summary: 'Could not reach the AI service.' })
-  }
+  const summary = await generateSummary({
+    problemTitle: problem.title,
+    problemDescription: problem.description,
+    finalCode: roomCode[roomId] || '',
+    events: roomEvents[roomId] || [],
+  })
+  res.json({ summary })
 })
 
 // ---- Live rooms ----

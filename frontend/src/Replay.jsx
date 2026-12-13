@@ -57,8 +57,10 @@ export default function Replay({ roomId, onClose }) {
     if (e.type === 'run' || e.type === 'problem' || e.type === 'signal') {
       moments.push({ ...e, i })
     }
-    if (i > 0 && e.t - events[i - 1].t >= PAUSE_MS) {
-      moments.push({ type: 'signal', kind: 'pause', seconds: (e.t - events[i - 1].t) / 1000, t: e.t, i })
+    const gap = i > 0 ? e.t - events[i - 1].t : 0
+    const explainedByAway = e.type === 'signal' && e.kind === 'away' && e.seconds * 1000 >= gap - 5000
+    if (gap >= PAUSE_MS && !explainedByAway) {
+      moments.push({ type: 'signal', kind: 'pause', seconds: gap / 1000, t: e.t, i })
     }
   })
   moments.sort((a, b) => a.i - b.i)
