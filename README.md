@@ -26,7 +26,6 @@ A live coding-interview platform. An interviewer and a candidate share one room:
 | Load test(Python only): 50 submissions sent at the same moment (each with 4 tests, so 200 sandboxed runs) | 50 / 50 fully correct, 0 failed, 74.9 s total (4 workers, one laptop) |
 | Sandbox checks: network access, writing files, memory bomb, infinite loop | All blocked or stopped (tested by hand) |
 | AI summary accuracy: 8 scripted sessions with known facts, scored with keyword checks | 108 / 112 summaries correct (96%) over 4 runs; 40 / 40 on the latest |
-"Sandbox checks in JavaScript: infinite loop stopped, network call blocked (tested by hand)."
 | JavaScript sandbox checks: infinite loop, network call | Loop stopped after 5 s, network call blocked (tested by hand) |
 
 **What these numbers don't show:**
