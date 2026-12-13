@@ -136,3 +136,14 @@ button.small { padding: 5px 12px; font-size: 12px; }
 
 .right { overflow-y: auto; }
 .results-card { max-height: none; flex-shrink: 0; }
+
+.notice-bar {
+  padding: 8px 20px; font-size: 13px; color: var(--yellow);
+  background: rgba(210, 153, 34, 0.1); border-bottom: 1px solid var(--border);
+}
+.chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.chip {
+  font-size: 13px; padding: 4px 10px; border-radius: 999px;
+  background: var(--panel-2); border: 1px solid var(--border);
+}
+.moment.signal { border-color: var(--yellow); color: var(--yellow); }

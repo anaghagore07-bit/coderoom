@@ -337,6 +337,10 @@ io.on('connection', (socket) => {
     })
     socket.to(roomId).emit('results-update', { results, mode, role })
   })
+    // Signals sent by the candidate's page (pasting, leaving the page)
+  socket.on('integrity-signal', ({ roomId, kind, lines, chars, seconds }) => {
+    logEvent(roomId, { type: 'signal', kind, lines, chars, seconds })
+  })
 })
 
 server.listen(3001, () => {

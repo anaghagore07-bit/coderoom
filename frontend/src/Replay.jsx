@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react'
 import Editor from '@monaco-editor/react'
 
+const PAUSE_MS = 60 * 1000 // a gap this long counts as a pause
+
 function formatTime(ms) {
   const total = Math.max(0, Math.floor(ms / 1000))
   const m = Math.floor(total / 60)
@@ -14,7 +16,6 @@ export default function Replay({ roomId, onClose }) {
   const [loading, setLoading] = useState(true)
   const [playing, setPlaying] = useState(false)
 
-  // Load the recording
   useEffect(() => {
     fetch(`http://localhost:3001/replay?roomId=${roomId}`)
       .then((res) => res.json())
@@ -25,7 +26,6 @@ export default function Replay({ roomId, onClose }) {
       })
   }, [roomId])
 
-  // Play button: move forward one event at a time
   useEffect(() => {
     if (!playing) return
     if (index >= events.length - 1) {
@@ -51,10 +51,32 @@ export default function Replay({ roomId, onClose }) {
   const now = events[index] ? events[index].t - startTime : 0
   const total = events.length ? events[events.length - 1].t - startTime : 0
 
-  // Key moments = every Run / Submit / problem switch
-  const moments = events
-    .map((e, i) => ({ ...e, i }))
-    .filter((e) => e.type === 'run' || e.type === 'problem')
+  // Key moments: runs, problem switches, and signals
+  const moments = []
+  events.forEach((e, i) => {
+    if (e.type === 'run' || e.type === 'problem' || e.type === 'signal') {
+      moments.push({ ...e, i })
+    }
+    if (i > 0 && e.t - events[i - 1].t >= PAUSE_MS) {
+      moments.push({ type: 'signal', kind: 'pause', seconds: (e.t - events[i - 1].t) / 1000, t: e.t, i })
+    }
+  })
+  moments.sort((a, b) => a.i - b.i)
+
+  // Counts for the summary chips
+  const pastes = moments.filter((m) => m.kind === 'paste')
+  const aways = moments.filter((m) => m.kind === 'away')
+  const pauses = moments.filter((m) => m.kind === 'pause')
+  const awayTotal = aways.reduce((sum, m) => sum + m.seconds, 0)
+
+  function describe(m) {
+    if (m.type === 'problem') return 'Problem changed'
+    if (m.type === 'run') return `${m.role} clicked ${m.mode}: passed ${m.passed} / ${m.total}`
+    if (m.kind === 'paste') return `Pasted ${m.lines} line(s), ${m.chars} characters`
+    if (m.kind === 'away') return `Left the page for ${m.seconds}s`
+    if (m.kind === 'pause') return `No activity for ${formatTime(m.seconds * 1000)}`
+    return ''
+  }
 
   function startPlaying() {
     if (index >= events.length - 1) setIndex(0)
@@ -73,6 +95,17 @@ export default function Replay({ roomId, onClose }) {
           <p className="empty">Nothing recorded yet. Type some code in the candidate window first.</p>
         ) : (
           <>
+            <div className="chips">
+              <span className="chip">Pastes: {pastes.length}</span>
+              <span className="chip">
+                Left the page: {aways.length}x{aways.length > 0 && ` (${awayTotal}s total)`}
+              </span>
+              <span className="chip">Pauses of 1 min or more: {pauses.length}</span>
+            </div>
+            <p className="empty" style={{ marginBottom: 12 }}>
+              These are signals, not proof. Candidates may paste their own snippets, check documentation, or think quietly.
+            </p>
+
             <div className="replay-editor">
               <Editor
                 height="100%"
@@ -84,7 +117,6 @@ export default function Replay({ roomId, onClose }) {
                   fontSize: 14,
                   minimap: { enabled: false },
                   scrollBeyondLastLine: false,
-                  scrollbar: { alwaysConsumeMouseWheel: false },
                 }}
               />
             </div>
@@ -110,21 +142,18 @@ export default function Replay({ roomId, onClose }) {
             </div>
 
             <h3 style={{ marginTop: 16 }}>Key moments</h3>
-            {moments.length === 0 && <p className="empty">No runs yet.</p>}
+            {moments.length === 0 && <p className="empty">No runs or signals yet.</p>}
             <div className="moments">
-              {moments.map((m) => (
+              {moments.map((m, k) => (
                 <button
-                  key={m.i}
-                  className="moment"
+                  key={k}
+                  className={`moment ${m.type === 'signal' ? 'signal' : ''}`}
                   onClick={() => {
                     setPlaying(false)
                     setIndex(m.i)
                   }}
                 >
-                  <strong>{formatTime(m.t - startTime)}</strong>{' '}
-                  {m.type === 'problem'
-                    ? 'Problem changed'
-                    : `${m.role} clicked ${m.mode}: passed ${m.passed} / ${m.total}`}
+                  <strong>{formatTime(m.t - startTime)}</strong> {describe(m)}
                 </button>
               ))}
             </div>

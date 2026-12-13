@@ -130,6 +130,43 @@ function App() {
     setSummary(data.summary)
     setSummaryLoading(false)
   }
+  
+    // Candidate only: report big pastes
+  function handleEditorMount(editor) {
+    if (role !== 'candidate') return
+    editor.onDidPaste((e) => {
+      const text = editor.getModel().getValueInRange(e.range)
+      if (text.length >= 20) {
+        socket.emit('integrity-signal', {
+          roomId,
+          kind: 'paste',
+          lines: text.split('\n').length,
+          chars: text.length,
+        })
+      }
+    })
+  }
+
+  // Candidate only: report leaving the page for 3 seconds or more
+  useEffect(() => {
+    if (role !== 'candidate') return
+    let leftAt = null
+    function onBlur() {
+      leftAt = Date.now()
+    }
+    function onFocus() {
+      if (leftAt === null) return
+      const seconds = Math.round((Date.now() - leftAt) / 1000)
+      leftAt = null
+      if (seconds >= 3) socket.emit('integrity-signal', { roomId, kind: 'away', seconds })
+    }
+    window.addEventListener('blur', onBlur)
+    window.addEventListener('focus', onFocus)
+    return () => {
+      window.removeEventListener('blur', onBlur)
+      window.removeEventListener('focus', onFocus)
+    }
+  }, [])
 
   function copyInviteLink() {
     const otherRole = isInterviewer ? 'candidate' : 'interviewer'
@@ -162,6 +199,12 @@ function App() {
           </button>
         </div>
       </header>
+      {!isInterviewer && (
+        <div className="notice-bar">
+          Fair-play notice: this interview records your code, test runs, large pastes, and the times you leave this page. The
+          interviewer sees these as signals, not as proof of anything.
+        </div>
+      )}
 
       <main className="main">
         <section className="left">
@@ -217,6 +260,7 @@ function App() {
                 theme="vs-dark"
                 value={code}
                 onChange={handleTyping}
+                onMount={handleEditorMount}
                 options={{
                   readOnly: isInterviewer,
                   fontSize: 15,
