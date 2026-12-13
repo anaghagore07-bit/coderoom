@@ -15,7 +15,7 @@ A live coding-interview platform. An interviewer and a candidate share one room:
 - **Session replay.** Every code change, run, and problem switch is recorded. The interviewer drags a slider to watch the code evolve and jumps between key moments.
 - **Integrity signals.** The replay marks large pastes from outside the editor, time spent away from the page, and long silent pauses. These are shown as signals, not proof, and the candidate sees a notice that they are recorded.
 - **AI interview summary.** A short report that reads the recording (test results, pastes, time away) and suggests follow-up questions. It never gives a hire or reject verdict.
--**Languages.**"Two languages. Python and JavaScript, each with its own Docker image and the same locks. The candidate picks the language, and the interviewer's screen follows."
+-**Two Languages.**Two languages. Python and JavaScript, each with its own Docker image and the same locks. The candidate picks the language, and the interviewer's screen follows.
 
 ![Replay screenshot](screenshots/replay.png)
 
