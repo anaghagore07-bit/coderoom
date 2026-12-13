@@ -147,3 +147,8 @@ button.small { padding: 5px 12px; font-size: 12px; }
   background: var(--panel-2); border: 1px solid var(--border);
 }
 .moment.signal { border-color: var(--yellow); color: var(--yellow); }
+
+.select-small {
+  padding: 5px 8px; font-size: 13px; background: var(--panel); color: var(--text);
+  border: 1px solid var(--border); border-radius: 6px;
+}

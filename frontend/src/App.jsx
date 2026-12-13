@@ -1,7 +1,7 @@
-import Replay from './Replay'
 import { useState, useEffect, useRef } from 'react'
 import Editor from '@monaco-editor/react'
 import { io } from 'socket.io-client'
+import Replay from './Replay'
 
 const socket = io('http://localhost:3001')
 
@@ -9,9 +9,14 @@ const params = new URLSearchParams(window.location.search)
 const roomId = params.get('room') || 'demo'
 const role = params.get('role') || 'candidate'
 
+// The name the code editor uses for each language
+const EDITOR_LANGUAGE = { python: 'python', javascript: 'javascript' }
+
 function App() {
   const [problemList, setProblemList] = useState([])
+  const [languageList, setLanguageList] = useState([])
   const [problemId, setProblemId] = useState(null)
+  const [language, setLanguage] = useState('python')
   const [problem, setProblem] = useState(null)
   const [code, setCode] = useState('')
   const [results, setResults] = useState([])
@@ -25,16 +30,21 @@ function App() {
 
   const codeRef = useRef('')
   const problemIdRef = useRef(null)
+  const languageRef = useRef('python')
   codeRef.current = code
   problemIdRef.current = problemId
+  languageRef.current = language
 
   const isInterviewer = role === 'interviewer'
 
-  // Load the list of problems once
+  // Load the lists of problems and languages once
   useEffect(() => {
     fetch('http://localhost:3001/problems')
       .then((res) => res.json())
       .then(setProblemList)
+    fetch('http://localhost:3001/languages')
+      .then((res) => res.json())
+      .then(setLanguageList)
   }, [])
 
   // Load the details whenever the room's problem changes
@@ -51,6 +61,7 @@ function App() {
       socket.emit('join-room', {
         roomId,
         problemId: problemIdRef.current,
+        language: languageRef.current,
         code: codeRef.current,
       })
     }
@@ -63,6 +74,7 @@ function App() {
     }
     function onRoomState(state) {
       setProblemId(state.problemId)
+      setLanguage(state.language)
       setCode(state.code)
       setResults([])
       setLastRun('')
@@ -88,6 +100,27 @@ function App() {
     }
   }, [])
 
+  // Candidate only: report leaving the page for 3 seconds or more
+  useEffect(() => {
+    if (role !== 'candidate') return
+    let leftAt = null
+    function onBlur() {
+      leftAt = Date.now()
+    }
+    function onFocus() {
+      if (leftAt === null) return
+      const seconds = Math.round((Date.now() - leftAt) / 1000)
+      leftAt = null
+      if (seconds >= 3) socket.emit('integrity-signal', { roomId, kind: 'away', seconds })
+    }
+    window.addEventListener('blur', onBlur)
+    window.addEventListener('focus', onFocus)
+    return () => {
+      window.removeEventListener('blur', onBlur)
+      window.removeEventListener('focus', onFocus)
+    }
+  }, [])
+
   function handleTyping(value) {
     const newCode = value ?? ''
     setCode(newCode)
@@ -99,39 +132,11 @@ function App() {
     if (ok) socket.emit('select-problem', { roomId, problemId: e.target.value })
   }
 
-  async function judge(mode) {
-    setLoading(true)
-    setResults([])
-    try {
-      const response = await fetch('http://localhost:3001/judge', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code, mode, problemId }),
-      })
-      const data = await response.json()
-      setResults(data.results || [])
-      setLastRun(`${role} clicked ${mode}`)
-      socket.emit('share-results', { roomId, results: data.results || [], mode, role })
-    } catch (err) {
-      console.log('Judge failed', err)
-    }
-    setLoading(false)
+  function changeLanguage(e) {
+    const ok = window.confirm('Switch language? Your code will be replaced by the starter code for the new language.')
+    if (ok) socket.emit('select-language', { roomId, language: e.target.value })
   }
 
-  async function generateSummary() {
-    setSummaryLoading(true)
-    setSummary('')
-    const response = await fetch('http://localhost:3001/summary', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ roomId }),
-    })
-    const data = await response.json()
-    setSummary(data.summary)
-    setSummaryLoading(false)
-  }
-  
-    // Candidate only: report big pastes
   // Candidate only: report big pastes that came from OUTSIDE the editor
   function handleEditorMount(editor) {
     if (role !== 'candidate') return
@@ -155,7 +160,6 @@ function App() {
           endLineNumber: lastLine,
           endColumn: model.getLineMaxColumn(lastLine),
         })
-      console.log('paste check:', { pasted, alreadyInEditor: before.includes(pasted.trim()) })
 
       // If the same text was already in the editor, the candidate copied their own code
       if (before.includes(pasted.trim())) return
@@ -169,26 +173,37 @@ function App() {
     })
   }
 
-  // Candidate only: report leaving the page for 3 seconds or more
-  useEffect(() => {
-    if (role !== 'candidate') return
-    let leftAt = null
-    function onBlur() {
-      leftAt = Date.now()
+  async function judge(mode) {
+    setLoading(true)
+    setResults([])
+    try {
+      const response = await fetch('http://localhost:3001/judge', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code, mode, problemId, language }),
+      })
+      const data = await response.json()
+      setResults(data.results || [])
+      setLastRun(`${role} clicked ${mode}`)
+      socket.emit('share-results', { roomId, results: data.results || [], mode, role })
+    } catch (err) {
+      console.log('Judge failed', err)
     }
-    function onFocus() {
-      if (leftAt === null) return
-      const seconds = Math.round((Date.now() - leftAt) / 1000)
-      leftAt = null
-      if (seconds >= 3) socket.emit('integrity-signal', { roomId, kind: 'away', seconds })
-    }
-    window.addEventListener('blur', onBlur)
-    window.addEventListener('focus', onFocus)
-    return () => {
-      window.removeEventListener('blur', onBlur)
-      window.removeEventListener('focus', onFocus)
-    }
-  }, [])
+    setLoading(false)
+  }
+
+  async function generateSummary() {
+    setSummaryLoading(true)
+    setSummary('')
+    const response = await fetch('http://localhost:3001/summary', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ roomId }),
+    })
+    const data = await response.json()
+    setSummary(data.summary)
+    setSummaryLoading(false)
+  }
 
   function copyInviteLink() {
     const otherRole = isInterviewer ? 'candidate' : 'interviewer'
@@ -202,6 +217,7 @@ function App() {
 
   const passedCount = results.filter((r) => r.passed).length
   const allPassed = results.length > 0 && passedCount === results.length
+  const languageLabel = (languageList.find((l) => l.id === language) || {}).label || language
 
   return (
     <div className="app">
@@ -221,6 +237,7 @@ function App() {
           </button>
         </div>
       </header>
+
       {!isInterviewer && (
         <div className="notice-bar">
           Fair-play notice: this interview records your code, test runs, large pastes, and the times you leave this page. The
@@ -265,7 +282,19 @@ function App() {
         <section className="right">
           <div className="card editor-card">
             <div className="editor-toolbar">
-              <span className="lang">Python 3 {isInterviewer && '· read-only'}</span>
+              <span className="lang">
+                {isInterviewer ? (
+                  `${languageLabel} · read-only`
+                ) : (
+                  <select className="select-small" value={language} onChange={changeLanguage}>
+                    {languageList.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.label}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </span>
               <div className="actions">
                 <button onClick={() => judge('run')} disabled={loading}>
                   Run
@@ -278,7 +307,7 @@ function App() {
             <div className="editor-wrap">
               <Editor
                 height="100%"
-                language="python"
+                language={EDITOR_LANGUAGE[language] || 'python'}
                 theme="vs-dark"
                 value={code}
                 onChange={handleTyping}
@@ -290,6 +319,10 @@ function App() {
                   padding: { top: 12 },
                   scrollBeyondLastLine: false,
                   scrollbar: { alwaysConsumeMouseWheel: false },
+                  quickSuggestions: false,
+                  suggestOnTriggerCharacters: false,
+                  parameterHints: { enabled: false },
+                  wordBasedSuggestions: 'off',                  
                 }}
               />
             </div>
@@ -331,6 +364,7 @@ function App() {
           </div>
         </section>
       </main>
+
       {showReplay && <Replay roomId={roomId} onClose={() => setShowReplay(false)} />}
     </div>
   )

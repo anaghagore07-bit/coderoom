@@ -15,6 +15,7 @@ A live coding-interview platform. An interviewer and a candidate share one room:
 - **Session replay.** Every code change, run, and problem switch is recorded. The interviewer drags a slider to watch the code evolve and jumps between key moments.
 - **Integrity signals.** The replay marks large pastes from outside the editor, time spent away from the page, and long silent pauses. These are shown as signals, not proof, and the candidate sees a notice that they are recorded.
 - **AI interview summary.** A short report that reads the recording (test results, pastes, time away) and suggests follow-up questions. It never gives a hire or reject verdict.
+-**Languages.**"Two languages. Python and JavaScript, each with its own Docker image and the same locks. The candidate picks the language, and the interviewer's screen follows."
 
 ![Replay screenshot](screenshots/replay.png)
 
@@ -22,9 +23,10 @@ A live coding-interview platform. An interviewer and a candidate share one room:
 
 | Test | Result |
 |---|---|
-| Load test: 50 submissions sent at the same moment (each with 4 tests, so 200 sandboxed runs) | 50 / 50 fully correct, 0 failed, 74.9 s total (4 workers, one laptop) |
+| Load test(Python only): 50 submissions sent at the same moment (each with 4 tests, so 200 sandboxed runs) | 50 / 50 fully correct, 0 failed, 74.9 s total (4 workers, one laptop) |
 | Sandbox checks: network access, writing files, memory bomb, infinite loop | All blocked or stopped (tested by hand) |
 | AI summary accuracy: 8 scripted sessions with known facts, scored with keyword checks | 108 / 112 summaries correct (96%) over 4 runs; 40 / 40 on the latest |
+"Sandbox checks in JavaScript: infinite loop stopped, network call blocked (tested by hand)."
 
 **What these numbers don't show:**
 - The load test ran on a single laptop with 4 workers. It shows the queue holds up under a burst, not what production scale looks like.
@@ -94,7 +96,7 @@ node evaluate.js 5      # score the AI summary (5 runs per scripted session)
 
 - Rooms and recordings live in server memory, so restarting the server erases them.
 - There is no login. Anyone with a room link can join it.
-- Python only, and one container per test case (a container per submission would be faster).
+- Python and JavaScript only, and one container per test case (a container per submission would be faster).
 - The sandbox needs a host that allows Docker, so this is not deployed online.
 - Integrity signals are hints for the interviewer to ask about, never evidence of cheating.
 

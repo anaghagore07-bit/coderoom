@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import Editor from '@monaco-editor/react'
 
-const PAUSE_MS = 60 * 1000 // a gap this long counts as a pause
+const PAUSE_MS = 60 * 1000 // idle time this long counts as a pause
 
 function formatTime(ms) {
   const total = Math.max(0, Math.floor(ms / 1000))
@@ -39,10 +39,20 @@ export default function Replay({ roomId, onClose }) {
   if (loading) return null
 
   // The code at this moment = the latest event (up to now) that carries code
+  // The code at this moment = the latest event (up to now) that carries code
   let codeNow = ''
   for (let i = index; i >= 0; i--) {
     if (events[i] && events[i].code !== undefined) {
       codeNow = events[i].code
+      break
+    }
+  }
+
+  // The language at this moment = the latest event (up to now) that names one
+  let langNow = 'python'
+  for (let i = index; i >= 0; i--) {
+    if (events[i] && events[i].language) {
+      langNow = events[i].language
       break
     }
   }
@@ -57,10 +67,12 @@ export default function Replay({ roomId, onClose }) {
     if (e.type === 'run' || e.type === 'problem' || e.type === 'signal') {
       moments.push({ ...e, i })
     }
+
+    // A pause = idle time that is NOT explained by time spent away from the page
     const gap = i > 0 ? e.t - events[i - 1].t : 0
-    const explainedByAway = e.type === 'signal' && e.kind === 'away' && e.seconds * 1000 >= gap - 5000
-    if (gap >= PAUSE_MS && !explainedByAway) {
-      moments.push({ type: 'signal', kind: 'pause', seconds: gap / 1000, t: e.t, i })
+    const awayPart = e.type === 'signal' && e.kind === 'away' ? e.seconds * 1000 : 0
+    if (gap - awayPart >= PAUSE_MS) {
+      moments.push({ type: 'signal', kind: 'pause', seconds: (gap - awayPart) / 1000, t: e.t, i })
     }
   })
   moments.sort((a, b) => a.i - b.i)
@@ -111,7 +123,7 @@ export default function Replay({ roomId, onClose }) {
             <div className="replay-editor">
               <Editor
                 height="100%"
-                language="python"
+                language={langNow}
                 theme="vs-dark"
                 value={codeNow}
                 options={{
@@ -119,6 +131,7 @@ export default function Replay({ roomId, onClose }) {
                   fontSize: 14,
                   minimap: { enabled: false },
                   scrollBeyondLastLine: false,
+                  scrollbar: { alwaysConsumeMouseWheel: false },
                 }}
               />
             </div>
